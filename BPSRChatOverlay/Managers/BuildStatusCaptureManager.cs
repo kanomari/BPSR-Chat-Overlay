@@ -183,6 +183,8 @@ public sealed class BuildStatusCaptureManager
                 talentId,
                 cultivateKnown,
                 cultivateAreaId);
+
+            extraData.CharacterId = data.CharId;
         }
         catch (Exception ex) when (IsRecoverableException(ex))
         {

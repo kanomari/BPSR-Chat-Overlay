@@ -12,6 +12,9 @@ using ZstdSharp;
 
 namespace BPSR_ZDPSLib;
 
+internal delegate void StatusNotifyHandler(uint methodId, ReadOnlySpan<byte> payload,
+    TcpReassembler.TcpConnection? connection, long characterId, long activationGeneration);
+
 public delegate void ProxyObservationHandler(
     ulong serviceId,
     uint subId,
@@ -53,6 +56,10 @@ public class NetCap : IDisposable
     private int _captureErrorSuppressedCount;
     private long _queueOverflowLastLogTicks;
     private int _queueOverflowSuppressedCount;
+    private Func<long>? _getStatusActivationGeneration;
+    private StatusNotifyHandler? _statusNotifyHandler;
+    private long _statusNotifyErrorLastLogTicks;
+    private int _statusNotifyErrorSuppressedCount;
     private long _handlerErrorLastLogTicks;
     private int _handlerErrorSuppressedCount;
     private byte[] DecompressionScratchBuffer = new byte[1024 * 1024];
@@ -117,6 +124,12 @@ public class NetCap : IDisposable
     public void RegisterNotifyHandler(ulong serviceId, uint methodId, Action<ReadOnlySpan<byte>, ExtraPacketData> handler)
     {
         NotifyHandlers.Add(new NotifyId(serviceId, methodId), handler);
+    }
+
+    internal void RegisterStatusNotifyHandler(Func<long> getActivationGeneration, StatusNotifyHandler handler)
+    {
+        _getStatusActivationGeneration = getActivationGeneration;
+        _statusNotifyHandler = handler;
     }
 
     public void RegisterProxyObserver(ProxyObservationHandler observer)
@@ -306,6 +319,7 @@ public class NetCap : IDisposable
                 {
                     rawPacket.Set((int)len);
                     rawPacket.LastPacketTime = conn.LastPacketTime;
+                    rawPacket.Connection = conn;
                     msgBuff.Buffer.Slice(0, len).CopyTo(
                         rawPacket.Data.AsSpan()[..(int)len]);
 
@@ -357,7 +371,7 @@ public class NetCap : IDisposable
                 {
                     ParsePacket(
                         rawPacket.Data[..rawPacket.Len],
-                        rawPacket.LastPacketTime);
+                        rawPacket.LastPacketTime, rawPacket.Connection, rawPacket.StatusActivationGeneration);
                     NumGameMessagesDequeued++;
                 }
                 catch (OperationCanceledException) when (
@@ -385,7 +399,8 @@ public class NetCap : IDisposable
         }
     }
 
-    private void ParsePacket(ReadOnlySpan<byte> data, DateTime lastPacketTime)
+    private void ParsePacket(ReadOnlySpan<byte> data, DateTime lastPacketTime,
+        TcpReassembler.TcpConnection? connection, long statusActivationGeneration)
     {
         int offset = 0;
         while (offset < data.Length)
@@ -415,10 +430,10 @@ public class NetCap : IDisposable
             switch (msgType)
             {
                 case MsgTypeId.Notify:
-                    ParseNotify(msgPayload, isCompressed, lastPacketTime);
+                    ParseNotify(msgPayload, isCompressed, lastPacketTime, connection, statusActivationGeneration);
                     break;
                 case MsgTypeId.FrameDown:
-                    ParseFrameDown(msgPayload, isCompressed, lastPacketTime);
+                    ParseFrameDown(msgPayload, isCompressed, lastPacketTime, connection, statusActivationGeneration);
                     break;
                 case MsgTypeId.Call:
                     ParseCall(msgPayload, isCompressed, lastPacketTime);
@@ -447,7 +462,8 @@ public class NetCap : IDisposable
         }
     }
 
-    private void ParseFrameDown(ReadOnlySpan<byte> data, bool isCompressed, DateTime lastPacketTime)
+    private void ParseFrameDown(ReadOnlySpan<byte> data, bool isCompressed, DateTime lastPacketTime,
+        TcpReassembler.TcpConnection? connection, long statusActivationGeneration)
     {
         const int frameDownHeaderSize = 4;
         if (data.Length < frameDownHeaderSize)
@@ -463,16 +479,17 @@ public class NetCap : IDisposable
             var decompressed = Decompress(data[4..]);
             if (!decompressed.IsEmpty)
             {
-                ParsePacket(decompressed, lastPacketTime);
+                ParsePacket(decompressed, lastPacketTime, connection, statusActivationGeneration);
             }
         }
         else
         {
-            ParsePacket(data[4..], lastPacketTime);
+            ParsePacket(data[4..], lastPacketTime, connection, statusActivationGeneration);
         }
     }
 
-    private void ParseNotify(ReadOnlySpan<byte> data, bool isCompressed, DateTime lastPacketTime)
+    private void ParseNotify(ReadOnlySpan<byte> data, bool isCompressed, DateTime lastPacketTime,
+        TcpReassembler.TcpConnection? connection, long statusActivationGeneration)
     {
         const int notifyHeaderSize = 16;
         if (data.Length < notifyHeaderSize)
@@ -510,9 +527,10 @@ public class NetCap : IDisposable
 
         var id = new NotifyId(serviceUuid, methodId);
 
+        ExtraPacketData? extraData = null;
         if (NotifyHandlers.TryGetValue(id, out var handler))
         {
-            var extraData = new ExtraPacketData(lastPacketTime);
+            extraData = new ExtraPacketData(lastPacketTime);
 
             try
             {
@@ -530,6 +548,22 @@ public class NetCap : IDisposable
                     "Notify handler failed",
                     ref _handlerErrorLastLogTicks,
                     ref _handlerErrorSuppressedCount);
+            }
+        }
+        if (statusActivationGeneration != 0 && serviceUuid == (ulong)EServiceId.WorldNtf &&
+            _statusNotifyHandler is { } statusHandler &&
+            !CancelTokenSrc.IsCancellationRequested)
+        {
+            try
+            {
+                statusHandler(methodId, msgData, connection, extraData?.CharacterId ?? 0,
+                    statusActivationGeneration);
+            }
+            catch (Exception ex) when (IsRecoverableException(ex))
+            {
+                LogRateLimitedWarning(
+                    ex, "Status monitor notification failed",
+                    ref _statusNotifyErrorLastLogTicks, ref _statusNotifyErrorSuppressedCount);
             }
         }
         //Log.Information("Service UUID: {ServiceUuid}, Stub ID: {StubId}, Method ID: {MethodId}, IsCompressed: {IsCompressed}", serviceUuid, stubId, methodId, isCompressed);
@@ -808,6 +842,7 @@ public class NetCap : IDisposable
 
         try
         {
+            rawPacket.StatusActivationGeneration = _getStatusActivationGeneration?.Invoke() ?? 0;
             RawPacketQueue.Enqueue(rawPacket);
             return true;
         }

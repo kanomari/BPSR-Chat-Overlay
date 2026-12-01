@@ -277,6 +277,9 @@ public static class ConfigManager
 
     private static void Normalize(AppConfig config)
     {
+        config.StatusMonitor ??= new StatusMonitorSettings();
+        config.StatusMonitor.Normalize();
+
         var defaults = new AppConfig();
 
         if (config.ExeNames is null || config.ExeNames.Count == 0)

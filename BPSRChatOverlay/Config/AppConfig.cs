@@ -89,6 +89,8 @@ public sealed class AppConfig
 
     public double WindowHeight { get; set; } = 600;
 
+    public StatusMonitorSettings StatusMonitor { get; set; } = new();
+
     public double? BuildStatusWindowLeft { get; set; }
 
     public double? BuildStatusWindowTop { get; set; }

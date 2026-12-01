@@ -226,6 +226,7 @@ public partial class SettingsWindow : Window
         ShowDebugPanelCheckBox.IsChecked =
             currentConfig.ShowDebugPanel;
         InitializeBuildStatusSettings(currentConfig);
+        InitializeStatusMonitorSettings(currentConfig.StatusMonitor);
         UpdateColorPreviews();
         CategoryListBox.SelectedIndex = 0;
     }
@@ -271,6 +272,7 @@ public partial class SettingsWindow : Window
             ChatNotificationSettingsPanel,
             TalkSettingsPanel,
             BuildStatusSettingsPanel,
+            StatusMonitorSettingsPanel,
             NetworkSettingsPanel,
             AdvancedSettingsPanel,
             AboutSettingsPanel
@@ -327,6 +329,15 @@ public partial class SettingsWindow : Window
                 {
                     ["Display"] = BuildStatusDisplaySection,
                     ["Registration"] = BuildStatusRegistrationSection
+                }),
+            ["StatusMonitor"] = new(
+                "ステータスモニター",
+                [StatusMonitorSettingsPanel],
+                new Dictionary<string, FrameworkElement>
+                {
+                    ["Display"] = StatusMonitorDisplaySection,
+                    ["Layout"] = StatusMonitorLayoutSection,
+                    ["Appearance"] = StatusMonitorAppearanceSection
                 }),
             ["About"] = new(
                 "About",
@@ -1216,6 +1227,7 @@ public partial class SettingsWindow : Window
             WindowTop = _currentConfig.WindowTop,
             WindowWidth = _currentConfig.WindowWidth,
             WindowHeight = _currentConfig.WindowHeight,
+            StatusMonitor = ReadStatusMonitorSettings(),
             BuildStatusWindowLeft = _currentConfig.BuildStatusWindowLeft,
             BuildStatusWindowTop = _currentConfig.BuildStatusWindowTop,
             ShowBuildStatusWindow =
@@ -1751,7 +1763,8 @@ public partial class SettingsWindow : Window
         byte alpha = settingName is
             nameof(AppConfig.MentionHighlightColor) or
             nameof(AppConfig.TalkHighlightBackgroundColor) or
-            nameof(AppConfig.FieldBossAlarmHighlightColor)
+            nameof(AppConfig.FieldBossAlarmHighlightColor) or
+            "StatusMonitor.HighlightColor"
             ? wpfColor.A
             : byte.MaxValue;
         string colorText =
@@ -1783,6 +1796,10 @@ public partial class SettingsWindow : Window
                 _fieldBossAlarmTextColor,
             nameof(AppConfig.FieldBossAlarmHighlightColor) =>
                 _fieldBossAlarmHighlightColor,
+            "StatusMonitor.BackgroundColor" => _statusMonitorDraft.BackgroundColor,
+            "StatusMonitor.LabelColor" => _statusMonitorDraft.LabelColor,
+            "StatusMonitor.ValueColor" => _statusMonitorDraft.ValueColor,
+            "StatusMonitor.HighlightColor" => _statusMonitorDraft.HighlightColor,
             _ => ChatColors.DefaultChatTextColor
         };
     }
@@ -1830,11 +1847,27 @@ public partial class SettingsWindow : Window
             case nameof(AppConfig.FieldBossAlarmHighlightColor):
                 _fieldBossAlarmHighlightColor = colorText;
                 break;
+            case "StatusMonitor.BackgroundColor":
+                _statusMonitorDraft.BackgroundColor = colorText;
+                break;
+            case "StatusMonitor.LabelColor":
+                _statusMonitorDraft.LabelColor = colorText;
+                break;
+            case "StatusMonitor.ValueColor":
+                _statusMonitorDraft.ValueColor = colorText;
+                break;
+            case "StatusMonitor.HighlightColor":
+                _statusMonitorDraft.HighlightColor = colorText;
+                break;
         }
     }
 
     private void UpdateColorPreviews()
     {
+        SetPreviewColor(StatusMonitorBackgroundColorPreview, _statusMonitorDraft.BackgroundColor);
+        SetPreviewColor(StatusMonitorLabelColorPreview, _statusMonitorDraft.LabelColor);
+        SetPreviewColor(StatusMonitorValueColorPreview, _statusMonitorDraft.ValueColor);
+        SetPreviewColor(StatusMonitorHighlightColorPreview, _statusMonitorDraft.HighlightColor);
         SetPreviewColor(WorldChatTextColorPreview, _worldChatTextColor);
         SetPreviewColor(ChannelChatTextColorPreview, _channelChatTextColor);
         SetPreviewColor(PartyChatTextColorPreview, _partyChatTextColor);

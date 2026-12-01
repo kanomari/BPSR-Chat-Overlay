@@ -148,6 +148,9 @@ public class TcpReassembler
         public bool IsSynced = false;
         public TcpReassembler Owner = owner;
         public DateTime LastPacketTime;
+        private static long _nextGeneration;
+        internal long Generation { get; } = Interlocked.Increment(ref _nextGeneration);
+        internal bool IsStopped => Volatile.Read(ref _stopped) != 0;
         private int _stopped;
         private int _disposed;
 

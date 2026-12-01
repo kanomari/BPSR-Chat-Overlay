@@ -52,6 +52,8 @@ public partial class MainWindow : Window
         TimeSpan.FromHours(24);
 
     private readonly NetCap _netCap = new();
+    private readonly StatusMonitorCapture _statusMonitorCapture = new();
+    private StatusMonitorWindow? _statusMonitorWindow;
     private readonly BuildStatusCaptureManager _buildStatusCaptureManager = new();
     private readonly List<ChatMessage> _chatHistory = [];
     private readonly HashSet<int> _reportedUnknownChannelTypes = [];
@@ -137,6 +139,9 @@ public partial class MainWindow : Window
             ChatCaptureBootstrap.Initialize(_netCap);
             _buildStatusCaptureManager.Initialize(_netCap);
 
+            _statusMonitorCapture.SetEnabled(_appConfig.StatusMonitor.Enabled);
+            _netCap.RegisterStatusNotifyHandler(
+                _statusMonitorCapture.GetActiveGeneration, _statusMonitorCapture.ProcessNotify);
             _netCap.Start();
 
             CaptureStatusText.Text =
@@ -167,6 +172,7 @@ public partial class MainWindow : Window
 
         ShowBuildStatusWindow();
         ShowStartupHotkeyRegistrationFailures();
+        ApplyStatusMonitorSettings();
 
         try
         {
@@ -315,6 +321,52 @@ public partial class MainWindow : Window
 
         ApplyDisplaySettings(_appConfig);
         _windowPlacementTrackingEnabled = true;
+    }
+
+    private void ApplyStatusMonitorSettings(bool resetPosition = false)
+    {
+        try
+        {
+            var settings = _appConfig.StatusMonitor;
+            _statusMonitorCapture.SetEnabled(settings.Enabled);
+            if (!settings.Enabled || !settings.Slots.Any(slot => slot.HasValue))
+            {
+                _statusMonitorWindow?.Close();
+                return;
+            }
+
+            if (_statusMonitorWindow is { } current)
+            {
+                current.ApplySettings(settings, _appConfig.TopMost, _appConfig.ClickThrough, resetPosition);
+                return;
+            }
+
+            var window = new StatusMonitorWindow(_statusMonitorCapture) { Owner = this };
+            _statusMonitorWindow = window;
+            window.Closed += (_, _) => _statusMonitorWindow = null;
+            window.PlacementChanged += SaveStatusMonitorPlacement;
+            window.ApplySettings(settings, _appConfig.TopMost, _appConfig.ClickThrough);
+            window.Show();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Failed to apply status monitor settings");
+            RunShutdownAction(() => _statusMonitorWindow?.Close(), "Failed to close status monitor");
+        }
+    }
+
+    private void SaveStatusMonitorPlacement(int leftPixels, int topPixels, double scale)
+    {
+        var settings = _appConfig.StatusMonitor;
+        if (settings.LeftPixels == leftPixels && settings.TopPixels == topPixels && settings.Scale == scale)
+        {
+            return;
+        }
+
+        settings.LeftPixels = leftPixels;
+        settings.TopPixels = topPixels;
+        settings.Scale = scale;
+        SaveConfigSafely(_appConfig);
     }
 
     private void ShowBuildStatusWindow()
@@ -637,6 +689,7 @@ public partial class MainWindow : Window
             ApplyDisplaySettings(_appConfig);
             ReevaluateMentionStatus();
             RebuildDisplayedChatMessages();
+            ApplyStatusMonitorSettings(settingsWindow.StatusMonitorPositionResetRequested);
         }
     }
 
@@ -1834,7 +1887,13 @@ public partial class MainWindow : Window
 
     private void ApplyClickThrough(bool enabled)
     {
-        IntPtr currentStyle = GetWindowLongPtr(_windowHandle, GwlExStyle);
+        SetClickThroughStyle(_windowHandle, enabled);
+        Debug.WriteLine(enabled ? "ClickThrough enabled" : "ClickThrough disabled");
+    }
+
+    internal static void SetClickThroughStyle(IntPtr windowHandle, bool enabled)
+    {
+        IntPtr currentStyle = GetWindowLongPtr(windowHandle, GwlExStyle);
         long updatedStyle = currentStyle.ToInt64();
 
         if (enabled)
@@ -1846,15 +1905,7 @@ public partial class MainWindow : Window
             updatedStyle &= ~WsExTransparent;
         }
 
-        SetWindowLongPtr(
-            _windowHandle,
-            GwlExStyle,
-            new IntPtr(updatedStyle));
-
-        Debug.WriteLine(
-            enabled
-                ? "ClickThrough enabled"
-                : "ClickThrough disabled");
+        SetWindowLongPtr(windowHandle, GwlExStyle, new IntPtr(updatedStyle));
     }
 
     private IntPtr WindowMessageHook(
@@ -1876,6 +1927,9 @@ public partial class MainWindow : Window
                 _buildStatusWindow?.ApplyClickThrough(
                     _appConfig.ClickThrough);
                 SaveConfigSafely(_appConfig);
+                RunShutdownAction(
+                    () => _statusMonitorWindow?.ApplyWindowBehavior(_appConfig.TopMost, _appConfig.ClickThrough),
+                    "Failed to apply status monitor click-through");
             }
             else if (hotkeyAction == HotkeyAction.CollapseToggle)
             {
@@ -2058,7 +2112,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private static void GetMonitorDpi(
+    internal static void GetMonitorDpi(
         System.Drawing.Rectangle workingArea,
         out uint dpiX,
         out uint dpiY)
@@ -2707,6 +2761,8 @@ public partial class MainWindow : Window
 
         Log.Information("Application shutdown started");
         _windowPlacementTrackingEnabled = false;
+
+        RunShutdownAction(() => _statusMonitorWindow?.Close(), "Failed to close status monitor");
 
         RunShutdownAction(
             SaveWindowPlacementForShutdown,

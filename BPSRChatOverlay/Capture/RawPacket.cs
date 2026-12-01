@@ -7,6 +7,8 @@ public class RawPacket
     public byte[] Data { get; private set; } = [];
     public int Len { get; set; }
     public DateTime LastPacketTime { get; set; } = DateTime.MinValue;
+    internal TcpReassembler.TcpConnection? Connection { get; set; }
+    internal long StatusActivationGeneration { get; set; }
     private bool _hasRentedBuffer;
 
     public void Set(int len)
@@ -29,6 +31,8 @@ public class RawPacket
         Data = [];
         Len = 0;
         LastPacketTime = DateTime.MinValue;
+        Connection = null;
+        StatusActivationGeneration = 0;
         ArrayPool<byte>.Shared.Return(rentedBuffer);
     }
 }

@@ -1,0 +1,22 @@
+<Window x:Class="BPSRChatOverlay.StatusMonitorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ステータスモニター"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Meiryo UI"
+        FontSize="14">
+    <Grid x:Name="InputSurface" MouseLeftButtonDown="Surface_MouseLeftButtonDown">
+        <Border x:Name="Surface" CornerRadius="4" Padding="8,5">
+            <Border.LayoutTransform>
+                <ScaleTransform x:Name="ContentScale" />
+            </Border.LayoutTransform>
+            <Grid x:Name="SlotsGrid" />
+        </Border>
+    </Grid>
+</Window>
