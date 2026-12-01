@@ -76,6 +76,7 @@ public sealed class BuildStatusCaptureManager
     private bool _typeUnselected;
     private int? _cultivateAreaId;
     private bool _cultivateKnown;
+    private int _seasonId;
     private BuildStatusSnapshot? _lastPublished;
 
     public event Action<BuildStatusSnapshot>? StatusChanged;
@@ -182,7 +183,8 @@ public sealed class BuildStatusCaptureManager
                 professionId,
                 talentId,
                 cultivateKnown,
-                cultivateAreaId);
+                cultivateAreaId,
+                seasonId);
 
             extraData.CharacterId = data.CharId;
         }
@@ -209,6 +211,22 @@ public sealed class BuildStatusCaptureManager
             if (talentId.HasValue)
             {
                 UpdateTalent(talentId.Value);
+            }
+
+            if (message.VData.StreamType == EStreamType.StreamTypeDeltaDirty)
+            {
+                int seasonId;
+                lock (_stateLock)
+                {
+                    seasonId = _seasonId;
+                }
+
+                if (CultivateDirtyDataReader.TryReadActiveArea(
+                        buffer.Memory, seasonId, StandardCultivateSubTypeId, CultivateNames,
+                        out int areaId))
+                {
+                    UpdateCultivate(areaId);
+                }
             }
         }
         catch (Exception ex) when (IsRecoverableException(ex))
@@ -321,7 +339,8 @@ public sealed class BuildStatusCaptureManager
         int? professionId,
         int? talentId,
         bool cultivateKnown,
-        int? cultivateAreaId)
+        int? cultivateAreaId,
+        int seasonId)
     {
         BuildStatusSnapshot snapshot;
         lock (_stateLock)
@@ -334,6 +353,7 @@ public sealed class BuildStatusCaptureManager
                               KnownBaseTalentIds.Contains(stageId);
             _cultivateKnown = cultivateKnown;
             _cultivateAreaId = cultivateAreaId;
+            _seasonId = seasonId;
             snapshot = CreateSnapshot();
         }
 
